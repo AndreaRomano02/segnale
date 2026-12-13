@@ -15,6 +15,8 @@ window.Tools = (function () {
     }
     return out;
   }
+  const ABC = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  const encode = (t, k) => t.replace(/[A-Z]/g, c => ABC[(ABC.indexOf(c) + k) % 26]);
   const head = (icon, name, sub) => `<header class="tool-head"><h2>${icon} ${name}</h2><p class="muted">${sub}</p></header>`;
 
   /* ================= 🔦 TORCIA UV ================= */
@@ -75,7 +77,7 @@ window.Tools = (function () {
     function frame(t) {
       raf = 0; if (!visible) return;
       if (!size()) { raf = requestAnimationFrame(frame); return; }
-      const sc = ctx.solved('p2') ? 1 : 0;
+      const sc = R.torcia.sceneFor(ctx.solved);
       if (sc !== scene) { scene = sc; buildHidden(sc); }
       lx += (tx - lx) * .16; ly += (ty - ly) * .16;
       const x = lx * w, y = ly * h, rad = w * (.2 + .012 * Math.sin(t / 110)) * (Math.random() < .015 ? .55 : 1);
@@ -114,7 +116,9 @@ window.Tools = (function () {
     };
   }
 
-  /* ================= 📻 RADIO ================= */
+  /* ================= 📻 RADIO (+ antenna direzionale con bussola) ================= */
+  const DIRS = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'];
+  const dirName = h => DIRS[Math.round(((h % 360) + 360) % 360 / 45) % 8];
   function radio(ctx) {
     const root = el(`<section class="tool">
       ${head('📻', 'Radio', 'La radio del Primario. Gira la manopola e fermati dove si sente meglio.')}
@@ -123,33 +127,59 @@ window.Tools = (function () {
         <div class="meter"><i class="js-m"></i></div>
         <input class="dial js-dial" type="range" min="875" max="1080" step="1" value="880" aria-label="Frequenza">
         <div class="row center"><button class="btn ghost js-dn">− 0.1</button><button class="btn ghost js-up">+ 0.1</button></div>
+        <div class="antenna js-ant" hidden>
+          <div class="ant-row"><div class="compass"><i class="needle js-needle"></i><b>N</b></div>
+            <div><div class="ant-h"><span class="js-hd">—</span></div><div class="muted small js-amode">Antenna: gira su te stesso col telefono in mano</div></div></div>
+          <div class="row center"><button class="btn ghost small js-al">⟲ 15°</button><button class="btn ghost small js-bus">🧭 Bussola</button><button class="btn ghost small js-ar">15° ⟳</button></div>
+        </div>
         <pre class="transcript js-t"></pre>
         <div class="lock"><i class="js-l"></i></div>
       </div></section>`);
-    const $ = s => root.querySelector(s);
+    const $ = q => root.querySelector(q);
     const dial = $('.js-dial'), fEl = $('.js-f'), mEl = $('.js-m'), tEl = $('.js-t'), lEl = $('.js-l');
-    let timer = 0, lockStart = 0, visible = false;
+    let timer = 0, lockStart = 0, visible = false, heading = 0, manual = 0, compass = false;
     const nudge = d => { dial.value = clamp(+dial.value + d, 875, 1080); tick(); };
     $('.js-dn').onclick = () => nudge(-1); $('.js-up').onclick = () => nudge(1);
+    $('.js-al').onclick = () => { heading = (heading + 345) % 360; manual = performance.now(); tick(); };
+    $('.js-ar').onclick = () => { heading = (heading + 15) % 360; manual = performance.now(); tick(); };
+    $('.js-bus').onclick = async () => { compass = await Sensors.request(); $('.js-amode').textContent = compass ? 'Bussola attiva: punta il telefono come un’antenna' : 'Bussola non disponibile: usa le frecce'; };
+    function onOri(e) {
+      let h = null;
+      if (typeof e.webkitCompassHeading === 'number') h = e.webkitCompassHeading;          // iPhone
+      else if (e.absolute && e.alpha != null) h = 360 - e.alpha;                           // Android
+      if (h == null || performance.now() - manual < 4000) return;
+      compass = true; heading = Math.round(h);
+    }
+    window.addEventListener('deviceorientationabsolute', onOri);
+    window.addEventListener('deviceorientation', onOri);
     dial.oninput = tick;
+    function antennaOk() {
+      const A = R.antenna, d = Math.abs(((heading - A.heading) % 360 + 540) % 360 - 180);
+      return d <= A.tolerance;
+    }
     function tick() {
-      const v = +dial.value, f = v / 10;
+      const v = +dial.value, f = v / 10, antOn = ctx.solved('p2');
+      $('.js-ant').hidden = !antOn;
+      if (antOn) { $('.js-needle').style.transform = `rotate(${heading}deg)`; $('.js-hd').textContent = `${heading}° ${dirName(heading)}`; }
       let s = null, bd = 1e9;
       for (const st of R.stations) { const d = Math.abs(st.f - f); if (d < bd) { bd = d; s = st; } }
-      const clarity = Math.max(0, 1 - bd / .6), exact = Math.round(s.f * 10) === v;
-      const open = !s.requires || ctx.solved(s.requires);
+      let clarity = Math.max(0, 1 - bd / .6);
+      const exact = Math.round(s.f * 10) === v, open = !s.requires || ctx.solved(s.requires);
+      const aimed = !s.antenna || !open || antennaOk();
+      if (!aimed) clarity *= .45;
       const text = open ? s.text : s.lockedText;
       fEl.textContent = f.toFixed(1);
       mEl.style.width = (clarity * 100) + '%';
-      tEl.textContent = clarity < .05 ? garble('…………………………………………………………', 0) : garble(text, Math.pow(clarity, 1.6));
-      tEl.classList.toggle('clear', exact);
-      if (s.solves && exact && open && !ctx.solved(s.solves)) {
+      tEl.textContent = clarity < .05 ? garble('…………………………………………………………', 0)
+        : garble(text, Math.pow(clarity, 1.6)) + (exact && !aimed ? '\n\n[segnale debole: l’antenna non punta verso di lei]' : '');
+      tEl.classList.toggle('clear', exact && aimed);
+      if (s.solves && exact && open && aimed && !ctx.solved(s.solves)) {
         if (!lockStart) lockStart = performance.now();
         const p = Math.min(1, (performance.now() - lockStart) / R.radioLockMs);
         lEl.style.width = (p * 100) + '%';
         if (p >= 1) { lockStart = 0; ctx.solveAuto(s.solves); }
       } else { lockStart = 0; lEl.style.width = '0'; }
-      if (visible) { FX.setNoise((1 - clarity) * .12 + .01); FX.setTone(exact ? .03 : clarity * .012); }
+      if (visible) { FX.setNoise((1 - clarity) * .12 + .01); FX.setTone(exact && aimed ? .03 : clarity * .012); }
     }
     return {
       root, update: tick,
@@ -167,7 +197,7 @@ window.Tools = (function () {
       const docs = R.docs.filter(d => !d.requires || ctx.solved(d.requires));
       const s = docs.map(d => d.id).join(',');
       if (s === sig) return; sig = s;
-      list.innerHTML = docs.map(d => `<details class="doc" data-id="${d.id}" ${open.has(d.id) ? 'open' : ''}><summary>${esc(d.title)}</summary><div class="doc-body">${d.html}</div></details>`).join('');
+      list.innerHTML = docs.map(d => `<details class="doc" data-id="${d.id}" ${open.has(d.id) ? 'open' : ''}><summary>${esc(d.title)}</summary><div class="doc-body">${d.html}${d.cipher ? `<p class="ciphertext">${esc(encode(R.cipher.plain, R.cipher.shift))}</p>` : ''}</div></details>`).join('');
       list.querySelectorAll('details').forEach(x => x.addEventListener('toggle', () => { x.open ? open.add(x.dataset.id) : open.delete(x.dataset.id); }));
     }
     return { root, update, show() {}, hide() {} };
@@ -179,11 +209,11 @@ window.Tools = (function () {
     const wrap = root.querySelector('.map-wrap'), info = root.querySelector('.map-info');
     let sig = '', sel = null;
     function update() {
-      const s = [ctx.solved('p1'), ctx.solved('p3'), sel].join();
+      const s = [ctx.solved('p1'), ctx.solved('p4'), sel].join();
       if (s === sig) return; sig = s;
       const rooms = R.map.map(m => {
         const x = m.side === 'L' ? 12 : 182, y = 12 + m.row * 132, on = sel === m.n;
-        const locked = m.n === 106 && !ctx.solved('p3');
+        const locked = m.n === 106 && !ctx.solved('p4');
         return `<g class="room ${on ? 'sel' : ''}" data-n="${m.n}">
           <rect x="${x}" y="${y}" width="106" height="126" rx="3"/>
           <text x="${x + 53}" y="${y + 46}" class="rn">${m.n}</text>
@@ -200,7 +230,7 @@ window.Tools = (function () {
         <text x="150" y="434" class="gl">CANCELLO ${gate ? '— APERTO' : '— CHIUSO'}</text></svg>`;
       wrap.querySelectorAll('.room').forEach(gEl => gEl.addEventListener('click', () => {
         sel = +gEl.dataset.n; const m = R.map.find(x => x.n === sel);
-        info.innerHTML = `<b>Stanza ${m.n} — ${esc(m.name)}</b><br>${esc(m.n === 106 && ctx.solved('p3') ? m.descOpen : m.desc)}`;
+        info.innerHTML = `<b>Stanza ${m.n} — ${esc(m.name)}</b><br>${esc(m.n === 106 && ctx.solved('p4') ? m.descOpen : m.desc)}`;
         update();
       }));
     }
@@ -230,14 +260,36 @@ window.Tools = (function () {
     return { root, update, show() {}, hide() {} };
   }
 
-  /* ================= 🖥️ TERMINALE ================= */
+  /* ================= 🖥️ TERMINALE (+ disco cifrario) ================= */
   function terminale(ctx) {
-    const root = el(`<section class="tool">${head('🖥️', 'Terminale', 'Il vecchio terminale di sicurezza della clinica. Qui si inseriscono i codici.')}<div class="term"></div></section>`);
-    const term = root.querySelector('.term');
-    let stage = '';
+    const root = el(`<section class="tool">${head('🖥️', 'Terminale', 'Il vecchio terminale di sicurezza della clinica. Qui si inseriscono i codici.')}<div class="term"></div><div class="disc-box" hidden></div></section>`);
+    const term = root.querySelector('.term'), discBox = root.querySelector('.disc-box');
+    let stage = '', discMade = false;
     function shake() { term.classList.remove('shake'); void term.offsetWidth; term.classList.add('shake'); }
+    function makeDisc() {
+      discMade = true; let k = 0;
+      discBox.innerHTML = `<h3>Disco cifrario del Primario</h3>
+        <p class="muted small">Anello esterno = lettera scritta nella lettera. Anello interno = lettera vera. Gira l’anello interno.</p>
+        <svg viewBox="-110 -110 220 220" class="disc"><g class="outer"></g><g class="inner"></g><circle r="38" class="hub"/><text class="kval" y="6">0</text></svg>
+        <div class="row center"><button class="btn ghost js-kl">◀</button><span class="muted small">chiave</span><button class="btn ghost js-kr">▶</button></div>`;
+      const ring = (r, fs, cls) => ABC.split('').map((c, i) => { const a = (i * 360 / 26 - 90) * Math.PI / 180; return `<text x="${(Math.cos(a) * r).toFixed(1)}" y="${(Math.sin(a) * r + fs * .35).toFixed(1)}" class="${cls}" style="font-size:${fs}px">${c}</text>`; }).join('');
+      discBox.querySelector('.outer').innerHTML = `<circle r="100" class="ro"/>` + ring(88, 13, 'lo');
+      const inner = discBox.querySelector('.inner');
+      inner.innerHTML = `<circle r="74" class="ri2"/>` + ring(62, 12, 'li');
+      const kv = discBox.querySelector('.kval');
+      const set = n => { k = (n + 26) % 26; inner.setAttribute('transform', `rotate(${k * 360 / 26})`); kv.textContent = k; };
+      discBox.querySelector('.js-kl').onclick = () => set(k - 1);
+      discBox.querySelector('.js-kr').onclick = () => set(k + 1);
+      const svg = discBox.querySelector('svg'); let drag = null;
+      const ang = e => { const r = svg.getBoundingClientRect(); return Math.atan2(e.clientY - r.top - r.height / 2, e.clientX - r.left - r.width / 2) * 180 / Math.PI; };
+      svg.addEventListener('pointerdown', e => { drag = { a: ang(e), k }; svg.setPointerCapture(e.pointerId); });
+      svg.addEventListener('pointermove', e => { if (drag) set(drag.k + Math.round((ang(e) - drag.a) / (360 / 26))); });
+      svg.addEventListener('pointerup', () => { drag = null; });
+    }
     function update() {
-      const s = !ctx.solved('p1') ? 'p1' : !ctx.solved('p2') ? 'wait' : !ctx.solved('p3') ? 'p3' : 'done';
+      const s = !ctx.solved('p1') ? 'p1' : !ctx.solved('p2') ? 'dark' : !ctx.solved('p3') ? 'wait' : !ctx.solved('p4') ? 'p4' : 'done';
+      discBox.hidden = !ctx.solved('p2');
+      if (ctx.solved('p2') && !discMade) makeDisc();
       if (s === stage) return; stage = s;
       if (s === 'p1') {
         let code = '';
@@ -253,18 +305,44 @@ window.Tools = (function () {
           else if (code.length < 4) code += k;
           draw();
         });
+      } else if (s === 'dark') {
+        term.innerHTML = `<p class="dim">&gt; ERRORE: CORRENTE ASSENTE<br>&gt; RIATTIVARE IL QUADRO ELETTRICO<span class="blink">▒</span></p>`;
       } else if (s === 'wait') {
-        term.innerHTML = `<p>&gt; CANCELLO APERTO.<br>&gt; RICERCA SEGNALE IN CORSO<span class="blink">▒</span></p><p class="muted">Qualcuno deve trovare la frequenza giusta.</p>`;
-      } else if (s === 'p3') {
-        term.innerHTML = `<p>&gt; SEGNALE AGGANCIATO.<br>&gt; STUDIO DEL PRIMARIO — PORTA BLINDATA<br>&gt; IDENTIFICARE IL PROPRIETARIO: COGNOME</p>
+        term.innerHTML = `<p>&gt; CORRENTE RIPRISTINATA.<br>&gt; SEGNALE NON AGGANCIATO<span class="blink">▒</span></p><p class="muted">Sotto c’è un disco cifrario. Qualcuno ha una lettera da decifrare?</p>`;
+      } else if (s === 'p4') {
+        term.innerHTML = `<p>&gt; SEGNALE AGGANCIATO.<br>&gt; STUDIO DEL PRIMARIO — PORTA BLINDATA<br>&gt; IDENTIFICARE IL PROPRIETARIO: COGNOME<br>&gt; ATTENZIONE: ERRORE = −60 s</p>
           <form class="tform"><input class="tin" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="_ _ _ _ _"><button class="btn">IDENTIFICA</button></form>`;
         const f = term.querySelector('form'), inp = term.querySelector('input');
-        f.onsubmit = async e => { e.preventDefault(); if (!inp.value.trim()) return; const ok = await ctx.submit('p3', inp.value); if (!ok) { shake(); inp.value = ''; } };
+        f.onsubmit = async e => { e.preventDefault(); if (!inp.value.trim()) return; const ok = await ctx.submit('p4', inp.value); if (!ok) { shake(); inp.value = ''; } };
       } else {
         term.innerHTML = `<p>&gt; PORTA APERTA.<br>&gt; ATTENZIONE: PRESENZA RILEVATA NELLO STUDIO<span class="blink">▒</span></p>`;
       }
     }
     return { root, update, show() {}, hide() {} };
+  }
+
+  /* ================= ⚡ QUADRO ELETTRICO (condiviso, interruttori divisi tra i giocatori) ================= */
+  function quadro(ctx) {
+    const root = el(`<section class="tool quadro-tool">${head('⚡', 'Quadro elettrico', 'Blackout. Gli interruttori sono divisi tra tutti voi: vanno accesi nell’ordine giusto, entro 12 secondi dal primo. Un errore e salta tutto.')}
+      <div class="gen"><span class="muted small">Generatore</span><div class="hbar"><i class="js-gen"></i></div><div class="js-gst muted small"></div></div>
+      <div class="switches"></div></section>`);
+    const box = root.querySelector('.switches'); let sig = '', timer = 0;
+    function update(st) {
+      const mine = ctx.mySwitches(), q = (st && st.quadro) || {}, n = q.n || 0, on = R.quadroOrder.slice(0, n);
+      const s = mine.join() + '|' + n;
+      if (s !== sig) {
+        sig = s;
+        box.innerHTML = mine.map(sym => `<button class="sw ${on.includes(sym) ? 'on' : ''}" data-s="${sym}"><span class="lever"></span><b>${sym}</b></button>`).join('');
+        box.querySelectorAll('.sw').forEach(b => b.onpointerdown = e => { e.preventDefault(); if (!b.classList.contains('on')) ctx.pressSwitch(b.dataset.s); });
+      }
+      root.querySelector('.js-gst').textContent = `${n}/${R.quadroOrder.length} interruttori accesi`;
+    }
+    function tickGen() {
+      const q = (ctx.state() || {}).quadro, bar = root.querySelector('.js-gen');
+      const p = q && q.t0 ? Math.max(0, 1 - (Date.now() - ctx.localT(q.t0)) / R.quadroWindowMs) : 0;
+      bar.style.width = (p * 100) + '%';
+    }
+    return { root, update, show() { clearInterval(timer); timer = setInterval(tickGen, 100); }, hide() { clearInterval(timer); } };
   }
 
   const defs = {
@@ -273,7 +351,8 @@ window.Tools = (function () {
     archivio: { name: 'Archivio', icon: '📁', create: archivio },
     mappa: { name: 'Mappa', icon: '🗺️', create: mappa },
     registratore: { name: 'Nastri', icon: '📼', create: registratore },
-    terminale: { name: 'Terminale', icon: '🖥️', create: terminale }
+    terminale: { name: 'Terminale', icon: '🖥️', create: terminale },
+    quadro: { name: 'Quadro', icon: '⚡', create: quadro }
   };
   return defs;
 })();

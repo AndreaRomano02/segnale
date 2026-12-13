@@ -4,7 +4,7 @@ Web app installabile (PWA) per 2–6 giocatori, ognuno col suo telefono.
 Pensata per giocare al bar o all'aperto: la "stanza" è dentro i telefoni,
 e ogni giocatore vede solo una parte del reparto. Si vince solo parlandosi.
 
-**Stanza 1 — "Reparto 9"** (circa 25–40 minuti): Villa Ermes, 1987. Una bambina scomparsa, una radio e un primario che ha due nomi.
+**Stanza 1 — "Reparto 9"** (circa 35–50 minuti): Villa Ermes, 1987. Una bambina scomparsa, una radio e un primario che ha due nomi.
 
 ## 1. Provarla subito sul computer (2 minuti, senza account)
 
@@ -44,13 +44,20 @@ Prima di iniziare, nella lobby ognuno tocca **🎧 Attiva audio e sensori** (su 
 
 ## Come si gioca
 
-- L'host crea la partita e condivide il codice di 4 lettere (o il link con 🔗 Invita).
-- Gli strumenti vengono divisi automaticamente in base al numero di giocatori:
-  🔦 Torcia UV · 📻 Radio · 📁 Archivio · 🗺️ Mappa · 🖥️ Terminale · 📼 Nastri.
-- **Regola d'oro:** non mostrare il tuo schermo. Descrivi.
-- 💡 Indizi a scalini (−2 min), codice sbagliato −15 s, timer 40 minuti.
-- **Sussurri:** ogni tanto un giocatore a caso riceve un messaggio privato inquietante. Dirlo o no agli altri è una scelta sua.
-- **Finale:** tutti devono tenere premuto lo stesso pulsante per 5 secondi.
+1. **Lobby:** l'host crea la partita e condivide il codice di 4 lettere (o il link con 🔗 Invita).
+2. **Prologo:** squilla il telefono a tutti. È Agnese: racconta la storia e dà il primo indizio. Poi c'è il briefing (obiettivo, strumenti, regole).
+3. **Pronti:** il tempo (50 minuti) parte solo quando tutti hanno premuto "Sono pronto/a", con un conto alla rovescia sincronizzato.
+4. **Strumenti divisi in base al numero di giocatori:** 🔦 Torcia UV · 📻 Radio con antenna/bussola · 📁 Archivio · 🗺️ Mappa · 🖥️ Terminale con disco cifrario · 📼 Nastri.
+5. **Regola d'oro:** non mostrare il tuo schermo. Descrivi.
+
+Gli enigmi, senza spoiler:
+- **Il cancello:** cercare al buio con la luce UV e mettere insieme le informazioni.
+- **Il blackout:** gli interruttori sono divisi tra tutti i telefoni e vanno accesi in un ordine preciso entro 12 secondi. Un errore e si ricomincia.
+- **Il segnale:** una lettera cifrata da decifrare col disco, e un'antenna da puntare davvero nella direzione giusta, girando su sé stessi col telefono.
+- **Il nome:** scritto allo specchio, ma nel reparto ci sono due persone con quel nome. Un errore costa 60 secondi.
+- **Il finale:** tutti tengono premuto per 7 secondi, mentre lui prova a convincervi a lasciare.
+
+Ci sono anche i **sussurri**: ogni tanto un giocatore a caso riceve un messaggio privato. Dirlo agli altri o no è una scelta sua.
 
 ## Struttura
 

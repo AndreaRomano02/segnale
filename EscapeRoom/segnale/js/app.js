@@ -90,8 +90,9 @@
     S.state = st;
     if (!st) return home('Questa partita non esiste più.');
     if (!st.players?.[S.pid]) { if (S.unsub) S.unsub(); S.unsub = null; return home(); }
-    if (st.status === 'lobby') { teardownGame(); lobby(st); }
-    else if (st.status === 'playing') { if (!S.game) mountGame(st); updateGame(st); }
+    if (st.status === 'lobby') { teardownGame(); S.pro = null; lobby(st); }
+    else if (st.status === 'intro') { teardownGame(); prologue(st); }
+    else if (st.status === 'playing') { S.pro = null; if (!S.game) mountGame(st); updateGame(st); }
     else { teardownGame(); end(st); }
   }
 
@@ -123,9 +124,8 @@
     FX.ensure();
     const t = Net.now();
     Net.update(st.code, {
-      status: 'playing', roles, startedAt: t, penaltyMs: 0, errors: 0,
-      solved: null, hints: null, holds: null, event: null, endedAt: null,
-      feed: { [t.toString(36) + 'a']: { t, msg: '📡 Il segnale è iniziato. 40 minuti.' } }
+      status: 'intro', introId: rid(6), roles, ready: null, startedAt: null, penaltyMs: 0, errors: 0,
+      solved: null, hints: null, holds: null, event: null, endedAt: null, quadro: null, feed: null
     });
   }
 
@@ -139,9 +139,29 @@
       const norm = s => String(s).toUpperCase().normalize('NFD').replace(/[^A-Z0-9]/g, '');
       if (norm(answer) === norm(p.answer)) { solve(p); return true; }
       FX.bad(); FX.vibrate(200);
-      upd({ errors: (st.errors || 0) + 1, penaltyMs: (st.penaltyMs || 0) + R.wrongPenaltyMs });
-      feed(`❌ ${me().name}: ${p.wrongMsg} (−15 s)`);
+      const pen = p.wrongPenaltyMs || R.wrongPenaltyMs;
+      upd({ errors: (st.errors || 0) + 1, penaltyMs: (st.penaltyMs || 0) + pen });
+      feed(`❌ ${me().name}: ${p.wrongMsg} (−${pen / 1000} s)`);
       return false;
+    },
+    localT: t => t - (Net.now() - Date.now()),
+    mySwitches() {
+      const st = S.state, ids = Object.keys(st.roles || {}).sort((a, b) => st.players[a].joinedAt - st.players[b].joinedAt);
+      const i = ids.indexOf(S.pid), deal = ['✦', '☿', '☾', '⌘', '♁', '☥'];
+      return deal.filter((_, k) => k % ids.length === i);
+    },
+    pressSwitch(sym) {
+      const st = S.state; if (solved('p2') || !solved('p1')) return;
+      let q = st.quadro || {}, n = q.n || 0;
+      if (q.t0 && Net.now() - q.t0 > R.quadroWindowMs) n = 0;
+      if (sym === R.quadroOrder[n]) {
+        FX.ok(); FX.vibrate(40);
+        if (n + 1 === R.quadroOrder.length) { upd({ quadro: null }); solve(R.puzzles.find(x => x.id === 'p2')); }
+        else upd({ quadro: { n: n + 1, t0: n === 0 ? Net.now() : q.t0 } });
+      } else {
+        FX.bad(); FX.vibrate([200, 50, 200]);
+        upd({ quadro: null }); feed(`⚡ Scintille! ${me().name} ha sbagliato interruttore: il quadro si resetta.`);
+      }
     },
     solveAuto(id) { const p = R.puzzles.find(x => x.id === id); if (!solved(id) && (!p.requires || solved(p.requires))) solve(p); }
   };
@@ -158,21 +178,21 @@
       </header>
       <div class="feed js-feed"></div>
       <main class="tools js-tools"></main>
-      ${mine.length > 1 ? `<nav class="tabbar">${mine.map(t => `<button class="tab" data-t="${t}"><span>${Tools[t].icon}</span>${Tools[t].name}</button>`).join('')}</nav>` : ''}
+      <nav class="tabbar">${mine.concat('quadro').map(t => `<button class="tab" data-t="${t}"><span>${Tools[t].icon}</span>${Tools[t].name}</button>`).join('')}</nav>
       <div class="toasts js-toasts"></div>
     </div>`;
     const box = $('.js-tools');
     const tools = {};
-    mine.forEach(t => { tools[t] = Tools[t].create(ctx); tools[t].root.hidden = true; box.appendChild(tools[t].root); });
+    mine.concat('quadro').forEach(t => { tools[t] = Tools[t].create(ctx); tools[t].root.hidden = true; box.appendChild(tools[t].root); });
     S.game = { tools, active: null, ticker: setInterval(tick, 250) };
     Object.keys(st.feed || {}).forEach(k => S.seen.add(k));
     S.lastEvent = st.event?.id || null;
     document.querySelectorAll('.tab').forEach(b => b.onclick = () => showTool(b.dataset.t));
     $('.js-hint').onclick = hintModal;
     $('.js-menu').onclick = menuModal;
+    S.game.mine = mine;
     showTool(mine[0]);
-    const k = 'sg:intro:' + st.code + ':' + st.startedAt;
-    if (!sessionStorage.getItem(k)) { sessionStorage.setItem(k, '1'); intro(mine); }
+
   }
   function showTool(t) {
     const g = S.game; if (!g || !g.tools[t]) return;
@@ -192,6 +212,12 @@
     Object.values(g.tools).forEach(t => t.update(st));
     const c = current();
     $('.js-obj').textContent = c ? c.title : '';
+    // scheda Quadro visibile solo durante il blackout
+    const qOn = solved('p1') && !solved('p2');
+    const qt = $('.tab[data-t="quadro"]'); if (qt) qt.hidden = !qOn;
+    $('.tabbar').hidden = g.mine.length + (qOn ? 1 : 0) < 2;
+    document.body.classList.toggle('blackout', qOn);
+    if (!qOn && g.active === 'quadro') showTool(g.mine[0]);
     // feed + toast
     const entries = Object.entries(st.feed || {}).sort((a, b) => a[1].t - b[1].t);
     $('.js-feed').innerHTML = entries.slice(-2).map(([, e]) => `<div>${esc(e.msg)}</div>`).join('');
@@ -202,24 +228,27 @@
       if (st.event.target === S.pid) whisper(st.event.text);
     }
     // finale
-    if (solved('p3')) finale(st); else $('.finale', layer)?.remove();
+    if (solved('p4')) finale(st); else $('.finale', layer)?.remove();
   }
 
   function tick() {
     const st = S.state; if (!st || st.status !== 'playing') return;
-    const left = remaining(st), tEl = $('.js-timer');
+    countdown(st);
+    const left = Math.min(R.durationMs, remaining(st)), tEl = $('.js-timer');
     if (tEl) { tEl.textContent = fmt(left); tEl.classList.toggle('low', left < 5 * 60e3); }
     if (left < 3 * 60e3 && Date.now() - S.lastBeat > (left < 60e3 ? 600 : 1100)) { S.lastBeat = Date.now(); FX.beat(); }
-    if (solved('p3')) finaleProgress(st);
+    if (solved('p4')) finaleProgress(st);
     if (isHost()) hostTick(st, left);
   }
 
   /* Il telefono dell'host fa da "arbitro": tempo scaduto, finale, sussurri. */
   function hostTick(st, left) {
     if (S.ending) return;
-    const end = status => { S.ending = true; upd({ status, endedAt: Net.now(), ...(status === 'won' ? { 'solved/p4': Net.now() } : {}) }).then(() => { S.ending = false; }); };
+    const end = status => { S.ending = true; upd({ status, endedAt: Net.now(), ...(status === 'won' ? { 'solved/p5': Net.now() } : {}) }).then(() => { S.ending = false; }); };
     if (left <= 0) return end('lost');
-    if (solved('p3')) {
+    const q = st.quadro;
+    if (q && q.t0 && Net.now() - q.t0 > R.quadroWindowMs) { upd({ quadro: null }); feed('⚡ Il generatore si è spento: troppo lenti. Il quadro si resetta.'); }
+    if (solved('p4')) {
       const ids = Object.keys(st.roles || {}), h = st.holds || {};
       if (ids.length && ids.every(id => h[id])) {
         const latest = Math.max(...ids.map(id => h[id]));
@@ -234,6 +263,87 @@
       const ids = Object.keys(st.roles || {});
       upd({ event: { id: rid(6), target: ids[(Math.random() * ids.length) | 0], text: W.texts[(Math.random() * W.texts.length) | 0] } });
     }
+  }
+
+  /* ---------------- PROLOGO: telefonata + briefing + pronti ---------------- */
+  function goPlaying(st) {
+    const t = Net.now() + 4000;
+    upd({ status: 'playing', startedAt: t, ready: null,
+      feed: { [t.toString(36) + 'a']: { t, msg: '📡 Siete dentro. ' + Math.round(R.durationMs / 60000) + ' minuti.' } } });
+  }
+  function prologue(st) {
+    const P = R.prologue, ids = Object.keys(st.roles || {}), ready = st.ready || {};
+    const nReady = ids.filter(id => ready[id]).length;
+    if (isHost() && ids.length && nReady === ids.length && !S.starting) { S.starting = true; setTimeout(() => S.starting = false, 3000); goPlaying(st); return; }
+    if (S.state !== st) return;
+    if (S.pro && S.pro.id === st.introId) {               // già in corso: aggiorno solo il contatore
+      const w = $('.js-wait'); if (w) w.textContent = `${nReady}/${ids.length} pronti`;
+      const f = $('.js-force'); if (f) f.hidden = !isHost();
+      return;
+    }
+    S.pro = { id: st.introId };
+    const mine = st.roles[S.pid] || [];
+    const steps = [];
+    // 1 — il telefono squilla
+    steps.push(() => {
+      app.innerHTML = `<div class="screen call ringing">
+        <p class="muted center small">03:33</p>
+        <div class="caller"><div class="avatar">?</div><h2>${esc(P.caller)}</h2><p class="muted">${esc(P.callerSub)}</p></div>
+        <p class="center muted pulse-t">chiamata in arrivo…</p>
+        <div class="call-btns"><button class="cbtn red js-no">✕</button><button class="cbtn green js-yes">📞</button></div>
+        <p class="muted center small">Rispondete tutti insieme. Volume basso o un auricolare.</p></div>`;
+      let ringing = setInterval(() => { FX.ring(); FX.vibrate([400, 200, 400]); }, 2200);
+      FX.vibrate([400, 200, 400]);
+      $('.js-no').onclick = () => { $('.js-no').textContent = '…'; $('.pulse-t').textContent = 'Non puoi rifiutare.'; FX.ensure(); FX.sting(); };
+      $('.js-yes').onclick = () => { clearInterval(ringing); FX.ensure(); next(); };
+    });
+    // 2 — la telefonata
+    steps.push(() => {
+      app.innerHTML = `<div class="screen call">
+        <div class="caller small-c"><div class="avatar">A</div><div><b>Agnese</b><p class="muted small js-ct">00:00</p></div></div>
+        <div class="transcript call-t js-lines"></div>
+        <div class="call-btns"><button class="btn ghost small js-skip">Salta ▸▸</button></div></div>`;
+      const box = $('.js-lines'), t0 = Date.now();
+      const clock = setInterval(() => { const s2 = Math.floor((Date.now() - t0) / 1000); const c = $('.js-ct'); if (c) c.textContent = '00:' + String(s2).padStart(2, '0'); }, 500);
+      let i = 0, timer = 0, done = false;
+      const finish = () => { if (done) return; done = true; clearTimeout(timer); clearInterval(clock); if ('speechSynthesis' in window) speechSynthesis.cancel(); FX.sting(); FX.vibrate(500); app.innerHTML = '<div class="screen call cut"><p class="glitch big-cut" data-t="CHIAMATA INTERROTTA">CHIAMATA INTERROTTA</p></div>'; setTimeout(next, 1800); };
+      const line = () => {
+        if (i >= P.lines.length) return finish();
+        const p = document.createElement('p'); p.className = 'line'; box.appendChild(p);
+        const txt = P.lines[i++]; let j = 0;
+        FX.speak(txt);
+        const type = setInterval(() => { p.textContent = txt.slice(0, ++j); box.scrollTop = box.scrollHeight; if (j >= txt.length) { clearInterval(type); timer = setTimeout(line, 900 + txt.length * 25); } }, 32);
+      };
+      line();
+      $('.js-skip').onclick = () => { box.innerHTML = P.lines.map(l => `<p class="line">${esc(l)}</p>`).join(''); i = P.lines.length; setTimeout(finish, 2500); $('.js-skip').hidden = true; };
+    });
+    // 3 — briefing del game master + primo indizio
+    steps.push(() => {
+      app.innerHTML = `<div class="screen brief">
+        <p class="muted small">BRIEFING</p><h2>Prima di entrare</h2>
+        <div class="card clue"><p class="muted small">🗝️ PRIMO INDIZIO</p><p>${esc(P.clue)}</p></div>
+        <div class="card"><p class="muted small">🎯 OBIETTIVO</p><p>${esc(P.objective)}</p></div>
+        <div class="card"><p class="muted small">🧰 I TUOI STRUMENTI</p><p class="tools-list">${mine.map(t => Tools[t].icon + ' ' + Tools[t].name).join(' · ')}</p></div>
+        <div class="card"><p class="muted small">📜 REGOLE</p><ul>${R.rules.map(r => `<li>${esc(r)}</li>`).join('')}<li>Avete ${Math.round(R.durationMs / 60000)} minuti. Il tempo parte quando siete tutti pronti.</li></ul></div>
+        <button class="btn big js-ready">Sono pronto/a</button>
+        <p class="center muted js-wait"></p>
+        <button class="btn ghost small js-force" hidden>Inizia senza aspettare gli altri</button>
+      </div>`;
+      $('.js-ready').onclick = e => { FX.ensure(); Sensors.request(); e.target.disabled = true; e.target.textContent = 'In attesa degli altri…'; upd({ ['ready/' + S.pid]: true }); };
+      $('.js-force').onclick = () => goPlaying(S.state);
+      prologue(S.state);
+    });
+    let k = 0; const next = () => { const f = steps[k++]; if (f) f(); };
+    if (ready[S.pid]) { k = 2; next(); $('.js-ready').disabled = true; $('.js-ready').textContent = 'In attesa degli altri…'; } else next();
+  }
+  function countdown(st) {
+    const left = st.startedAt - Net.now();
+    let c = $('.countdown', layer);
+    if (left > 0) {
+      if (!c) { c = document.createElement('div'); c.className = 'countdown'; layer.appendChild(c); }
+      const n = Math.ceil(left / 1000), txt = n > 3 ? '…' : n;
+      if (c.dataset.n !== String(txt)) { c.dataset.n = txt; c.innerHTML = `<b>${txt}</b><p>Entrate nel reparto</p>`; if (n <= 3) FX.beat(); }
+    } else if (c) { c.remove(); FX.sting(); }
   }
 
   /* ---------------- OVERLAY ---------------- */
@@ -290,9 +400,9 @@
   function finale(st) {
     if ($('.finale', layer)) return;
     const d = document.createElement('div'); d.className = 'finale';
-    d.innerHTML = `<h2 class="glitch" data-t="È QUI">È QUI</h2><p>Il Primario è nella stanza. Per spegnere il segnale dovete tenere premuto <b>tutti insieme</b> per 5 secondi. Se qualcuno lascia, si ricomincia.</p>
+    d.innerHTML = `<h2 class="glitch" data-t="È QUI">È QUI</h2><p>Il Primario è nella stanza. Per spegnere il segnale dovete tenere premuto <b>tutti insieme</b> per ${R.holdMs / 1000} secondi. Se qualcuno lascia, si ricomincia. Lui proverà a convincervi a lasciare.</p>
       <button class="hold js-hold"><span>TIENI<br>PREMUTO</span></button>
-      <p class="hstat js-hstat"></p><div class="hbar"><i class="js-hbar"></i></div>`;
+      <p class="hstat js-hstat"></p><div class="hbar"><i class="js-hbar"></i></div><p class="trick js-trick"></p>`;
     layer.appendChild(d); FX.sting(); FX.vibrate(400);
     const b = d.querySelector('.js-hold');
     const down = e => { e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch (x) {} if (S.holding) return; S.holding = true; b.classList.add('on'); upd({ ['holds/' + S.pid]: Net.now() }); FX.vibrate(30); };
@@ -309,6 +419,10 @@
     if (n === ids.length) p = Math.min(1, (Net.now() - Math.max(...ids.map(id => h[id]))) / R.holdMs);
     hs.textContent = n === ids.length ? 'Tutti insieme… non lasciate!' : `${n}/${ids.length} stanno tenendo premuto`;
     $('.js-hbar').style.width = (p * 100) + '%';
+    const tr = $('.js-trick');
+    if (S.holding && n === ids.length && Date.now() - (S.lastTrick || 0) > 1800 && Math.random() < .5) {
+      S.lastTrick = Date.now(); tr.textContent = R.holdTricks[(Math.random() * R.holdTricks.length) | 0]; FX.vibrate([30, 30, 30]);
+    } else if (!S.holding) tr.textContent = '';
   }
 
   /* ---------------- FINE ---------------- */
@@ -329,7 +443,7 @@
       ${isHost() ? '<button class="btn big js-again">Gioca di nuovo</button>' : '<p class="muted">L’host può far ripartire la partita.</p>'}
       <button class="btn ghost small js-leave">Esci</button>
     </div>`;
-    const a = $('.js-again'); if (a) a.onclick = () => upd({ status: 'lobby', roles: null, solved: null, hints: null, holds: null, event: null, feed: null });
+    const a = $('.js-again'); if (a) a.onclick = () => upd({ status: 'lobby', roles: null, solved: null, hints: null, holds: null, event: null, feed: null, quadro: null });
     $('.js-leave').onclick = leave;
   }
 

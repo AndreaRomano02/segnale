@@ -33,6 +33,7 @@ window.FX = (function () {
     setTone: v => ramp(toneG, v),
     beat() { blip(70, .18, .5); setTimeout(() => blip(60, .2, .35), 180); },
     sting() { [233, 247, 370].forEach(f => blip(f, 1.4, .12, 'sawtooth')); },
+    ring() { [0, .35].forEach(d => setTimeout(() => { blip(440, .3, .12, 'square'); blip(480, .3, .1, 'square'); }, d * 1000)); },
     ok() { blip(660, .25, .15, 'triangle'); },
     bad() { blip(140, .35, .25, 'square'); },
     vibrate(p) { try { navigator.vibrate && navigator.vibrate(p); } catch (e) {} },
