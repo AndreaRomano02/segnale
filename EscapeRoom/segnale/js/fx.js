@@ -56,3 +56,14 @@ window.Sensors = {
     return this.granted;
   }
 };
+
+/* Tiene lo schermo acceso durante la partita (iOS 16.4+, Android). */
+window.Wake = {
+  lock: null, want: false,
+  async on() {
+    this.want = true;
+    try { if ('wakeLock' in navigator && !this.lock) { this.lock = await navigator.wakeLock.request('screen'); this.lock.addEventListener('release', () => { this.lock = null; }); } } catch (e) {}
+  },
+  off() { this.want = false; try { this.lock && this.lock.release(); } catch (e) {} this.lock = null; }
+};
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Wake.want) Wake.on(); });

@@ -41,8 +41,8 @@
       <p class="muted small foot">Consiglio: giocate con il volume basso o con un auricolare, e non guardate lo schermo degli altri.</p>
     </div>`;
     const name = () => { const n = $('.js-name').value.trim(); if (!n) { $('.js-name').focus(); $('.js-name').classList.add('bad'); return null; } localStorage.setItem('sg:name', n); return n; };
-    $('.js-create').onclick = () => { const n = name(); if (n) createGame(n); };
-    $('.js-join').onclick = () => { const n = name(); const c = $('.js-code').value.trim().toUpperCase(); if (n && c.length === 4) joinGame(c, n); };
+    $('.js-create').onclick = () => { FX.ensure(); const n = name(); if (n) createGame(n); };
+    $('.js-join').onclick = () => { FX.ensure(); const n = name(); const c = $('.js-code').value.trim().toUpperCase(); if (n && c.length === 4) joinGame(c, n); };
     const rj = $('.js-rejoin');
     if (rj) rj.onclick = () => { S.pid = last.pid; sessionStorage.setItem('sg:pid', S.pid); connect(last.code); };
   }
@@ -93,7 +93,7 @@
     if (st.status === 'lobby') { teardownGame(); S.pro = null; lobby(st); }
     else if (st.status === 'intro') { teardownGame(); prologue(st); }
     else if (st.status === 'playing') { S.pro = null; if (!S.game) mountGame(st); updateGame(st); }
-    else { teardownGame(); end(st); }
+    else { teardownGame(); Wake.off(); end(st); }
   }
 
   /* ---------------- LOBBY ---------------- */
@@ -295,7 +295,7 @@
       let ringing = setInterval(() => { FX.ring(); FX.vibrate([400, 200, 400]); }, 2200);
       FX.vibrate([400, 200, 400]);
       $('.js-no').onclick = () => { $('.js-no').textContent = '…'; $('.pulse-t').textContent = 'Non puoi rifiutare.'; FX.ensure(); FX.sting(); };
-      $('.js-yes').onclick = () => { clearInterval(ringing); FX.ensure(); next(); };
+      $('.js-yes').onclick = () => { clearInterval(ringing); FX.ensure(); Wake.on(); next(); };
     });
     // 2 — la telefonata
     steps.push(() => {
@@ -329,7 +329,7 @@
         <p class="center muted js-wait"></p>
         <button class="btn ghost small js-force" hidden>Inizia senza aspettare gli altri</button>
       </div>`;
-      $('.js-ready').onclick = e => { FX.ensure(); Sensors.request(); e.target.disabled = true; e.target.textContent = 'In attesa degli altri…'; upd({ ['ready/' + S.pid]: true }); };
+      $('.js-ready').onclick = e => { FX.ensure(); Wake.on(); Sensors.request(); e.target.disabled = true; e.target.textContent = 'In attesa degli altri…'; upd({ ['ready/' + S.pid]: true }); };
       $('.js-force').onclick = () => goPlaying(S.state);
       prologue(S.state);
     });
